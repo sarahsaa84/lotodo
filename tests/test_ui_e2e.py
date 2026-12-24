@@ -1,0 +1,136 @@
+"""Phase 2 browser tests (TC-33, TC-34): the real page in headless Chromium.
+
+These need Playwright, which is NOT required to run Lotodo itself:
+
+    pip install playwright
+    python -m playwright install chromium
+
+Without Playwright the two tests are reported as "skipped" and everything
+else still runs.
+"""
+
+import unittest
+
+from tests.test_api import ServerTestCase
+
+try:
+    from playwright.sync_api import expect, sync_playwright
+    HAVE_PLAYWRIGHT = True
+except ImportError:          # pragma: no cover - depends on the machine
+    HAVE_PLAYWRIGHT = False
+
+TIMEOUT_MS = 5000
+
+
+@unittest.skipUnless(HAVE_PLAYWRIGHT, "Playwright is not installed")
+class BrowserCase(ServerTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        try:
+            cls.browser = cls.pw.chromium.launch()
+        except Exception as exc:      # browser binary missing
+            cls.pw.stop()
+            raise unittest.SkipTest(f"Chromium is not available: {exc}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        super().setUp()
+        self.context = self.browser.new_context()
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(TIMEOUT_MS)
+
+    def tearDown(self):
+        self.context.close()
+        super().tearDown()
+
+    def sign_up(self):
+        page = self.page
+        page.goto(self.base + "/#signup", wait_until="domcontentloaded")
+        form = page.locator("#signup-form")
+        expect(form).to_be_visible()
+        form.locator("input[name=name]").fill("Sara Rahimi")
+        form.locator("input[name=email]").fill("sara@example.com")
+        form.locator("input[name=password]").fill("lotus2026")
+        form.locator("button[type=submit]").click()
+        expect(page.locator("#fab")).to_be_visible()
+
+    def add_task(self, title):
+        page = self.page
+        page.locator("#fab").click()
+        page.locator("#f-title").fill(title)
+        page.locator("#save-btn").click()
+        expect(page.locator(".task-title", has_text=title)).to_be_visible()
+
+
+class TestBrowserFlow(BrowserCase):
+    def test_tc33_full_flow_in_browser(self):
+        """TC-33 [ST] sign up, add, mark done, edit, delete — all through the page."""
+        page = self.page
+        self.sign_up()
+
+        # empty title is blocked in the browser
+        page.locator("#fab").click()
+        page.locator("#save-btn").click()
+        expect(page.locator("#err-title")).to_have_text("Task title can't be empty.")
+        page.locator("#cancel-btn").click()
+
+        self.add_task("Buy lotus seeds")
+        task = page.locator(".task", has_text="Buy lotus seeds")
+
+        task.locator(".check").click()
+        expect(task).to_have_class("task done")
+        expect(page.locator("#list-count")).to_contain_text("1 done")
+
+        task.locator(".task-more").click()
+        task.locator(".task-edit").click()
+        editor = page.locator(".task.editing")
+        editor.locator(".edit-title").fill("Buy lotus seeds (x2)")
+        editor.locator(".edit-save").click()
+        expect(page.locator(".task-title")).to_have_text("Buy lotus seeds (x2)")
+
+        page.reload(wait_until="domcontentloaded")  # still there after reload (stored on the server)
+        task = page.locator(".task", has_text="Buy lotus seeds (x2)")
+        expect(task).to_have_class("task done")
+
+        task.locator(".task-more").click()
+        task.locator(".task-del").click()
+        expect(task.locator(".task-del")).to_contain_text("Delete?")
+        task.locator(".task-del").click()
+        expect(page.locator(".task")).to_have_count(0)
+
+
+class TestServerUnreachable(BrowserCase):
+    def test_tc34_page_recovers_when_server_is_unreachable(self):
+        """TC-34 [EG] network failure: error shown, buttons usable, no false 'done' (BUG-04)."""
+        page = self.page
+        self.sign_up()
+        self.add_task("Already saved")
+        page.route("**/api/tasks**", lambda route: route.abort())   # server unreachable
+
+        # add: the Save button must come back and the user must be told
+        page.locator("#fab").click()
+        page.locator("#f-title").fill("Will not be saved")
+        page.locator("#save-btn").click()
+        expect(page.locator("#toast")).to_contain_text("Can't reach the server")
+        expect(page.locator("#save-btn")).to_be_enabled()
+        page.locator("#cancel-btn").click()
+
+        # mark done: the optimistic tick must be rolled back
+        task = page.locator(".task", has_text="Already saved")
+        task.locator(".check").click()
+        expect(task).to_have_class("task")
+        expect(task.locator(".check")).to_have_attribute("aria-checked", "false")
+
+        # once the server is back, the same action works again
+        page.unroute("**/api/tasks**")
+        task.locator(".check").click()
+        expect(task).to_have_class("task done")
+
+
+if __name__ == "__main__":
+    unittest.main()
