@@ -44,6 +44,8 @@ class BrowserCase(ServerTestCase):
     def setUp(self):
         super().setUp()
         self.context = self.browser.new_context()
+        # The page waits for its web fonts; the tests must not depend on the internet.
+        self.context.route("https://fonts.googleapis.com/**", lambda route: route.abort())
         self.page = self.context.new_page()
         self.page.set_default_timeout(TIMEOUT_MS)
 
@@ -87,13 +89,12 @@ class TestBrowserFlow(BrowserCase):
 
         task.locator(".check").click()
         expect(task).to_have_class("task done")
-        expect(page.locator("#list-count")).to_contain_text("1 done")
+        expect(page.locator(".nav-count[data-count=completed]")).to_have_text("1")
 
         task.locator(".task-more").click()
         task.locator(".task-edit").click()
-        editor = page.locator(".task.editing")
-        editor.locator(".edit-title").fill("Buy lotus seeds (x2)")
-        editor.locator(".edit-save").click()
+        page.locator("#f-title").fill("Buy lotus seeds (x2)")
+        page.locator("#save-btn").click()
         expect(page.locator(".task-title")).to_have_text("Buy lotus seeds (x2)")
 
         page.reload(wait_until="domcontentloaded")  # still there after reload (stored on the server)
@@ -103,6 +104,7 @@ class TestBrowserFlow(BrowserCase):
         task.locator(".task-more").click()
         task.locator(".task-del").click()
         expect(task.locator(".task-del")).to_contain_text("Delete?")
+        expect(page.locator("#drawer")).to_be_hidden()
         task.locator(".task-del").click()
         expect(page.locator(".task")).to_have_count(0)
 
@@ -147,10 +149,10 @@ class TestPriorityInBrowser(BrowserCase):
         """TC-35 [ST] add a task without touching Priority: Medium is stored and listed."""
         self.sign_up()
         self.page.locator("#fab").click()
-        expect(self.page.locator("#f-priority input:checked")).to_have_value("Medium")
+        expect(self.page.locator("#f-priority .chip[aria-checked=true]")).to_have_text("Medium")
         self.page.locator("#cancel-btn").click()
         self.add_task("Water the lotus")
-        expect(self.page.locator(".task .priority")).to_have_text("Medium")
+        expect(self.page.locator(".task .pill")).to_have_text("Medium")
         self.assertEqual(self.stored_priorities(), [("Water the lotus", "Medium")])
 
     def test_tc36_edit_priority_in_browser(self):
@@ -159,16 +161,14 @@ class TestPriorityInBrowser(BrowserCase):
         self.sign_up()
         self.add_task("Repot the lotus")
         task = page.locator(".task", has_text="Repot the lotus")
-        task.locator(".task-more").click()
-        task.locator(".task-edit").click()
-        editor = page.locator(".task.editing")
-        expect(editor.locator("input[name=priority]:checked")).to_have_value("Medium")
-        editor.locator(".priority-opt", has_text="High").click()
-        editor.locator(".edit-save").click()
-        expect(page.locator(".task .priority")).to_have_text("High")
+        task.locator(".task-body").click()
+        expect(page.locator("#f-priority .chip[aria-checked=true]")).to_have_text("Medium")
+        page.locator("#f-priority .chip", has_text="High").click()
+        page.locator("#save-btn").click()
+        expect(page.locator(".task .pill")).to_have_text("High")
         self.assertEqual(self.stored_priorities(), [("Repot the lotus", "High")])
         page.reload(wait_until="domcontentloaded")
-        expect(page.locator(".task .priority")).to_have_text("High")
+        expect(page.locator(".task .pill")).to_have_text("High")
 
 
 if __name__ == "__main__":

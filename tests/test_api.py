@@ -338,11 +338,13 @@ class TestStaticFiles(ServerTestCase):
         self.assertIn("text/html", headers["Content-Type"])
         self.assertIn("Lotodo", body.decode())
 
-    def test_page_has_sprint2_controls(self):
+    def test_page_has_edit_delete_and_done_controls(self):
         page = Client(self.base).raw("GET", "/")[2].decode()
         script = Client(self.base).raw("GET", "/static/app.js")[2].decode()
-        for symbol in ("i-dots", "i-pencil", "i-trash", "i-check"):
+        for symbol in ("i-star", "i-dots", "i-pencil", "i-trash", "i-check"):
             self.assertIn(f'id="{symbol}"', page)
+        for control in ("f-title", "save-btn", "delete-btn", "search-input"):
+            self.assertIn(f'id="{control}"', page)
         self.assertIn('"PATCH"', script)
 
     def test_assets(self):
