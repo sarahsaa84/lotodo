@@ -389,7 +389,10 @@ class TestPersistence(Phase2Case):
         self.assertEqual(row, ("Stored", "in sqlite", "done"))
 
     def test_tc32_existing_database_still_works(self):
-        """TC-32 [ST] the delivered data/todo.db opens unchanged: same rows, same schema."""
+        """TC-32 [ST] the delivered data/todo.db still opens: same rows, same users/sessions schema.
+
+        Updated in phase 3: the tasks table may gain the priority column, nothing else.
+        """
         source = os.path.join(PROJECT_DIR, "data", "todo.db")
         if not os.path.exists(source):
             self.skipTest("no data/todo.db in this copy of the project")
@@ -399,13 +402,16 @@ class TestPersistence(Phase2Case):
         def snapshot(path):
             conn = sqlite3.connect(path)
             try:
+                rows = conn.execute("SELECT id, user_id, title, description, status, created_at "
+                                    "FROM tasks ORDER BY id").fetchall()
                 counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
                           for t in ("users", "sessions", "tasks")}
                 schema = conn.execute(
-                    "SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
+                    "SELECT name, sql FROM sqlite_master WHERE type='table' "
+                    "AND name <> 'tasks' ORDER BY name").fetchall()
             finally:
                 conn.close()
-            return counts, schema
+            return counts, schema, rows
 
         before = snapshot(copy)
         self._stop()
@@ -413,9 +419,9 @@ class TestPersistence(Phase2Case):
         self._start()
         status, _ = Client(self.base).signup(email="new-user@example.com")
         self.assertEqual(status, 201)
-        counts, schema = snapshot(copy)
+        counts, schema, rows = snapshot(copy)
         self.assertEqual(schema, before[1])
-        self.assertEqual(counts["tasks"], before[0]["tasks"])
+        self.assertEqual(rows, before[2])
         self.assertEqual(counts["users"], before[0]["users"] + 1)
 
 
