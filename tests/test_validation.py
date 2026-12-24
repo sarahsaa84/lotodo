@@ -12,15 +12,18 @@ from app.validation import (
     validate_task_update,
 )
 
+# What a new task gets when nothing but a title is sent.
+NO_TAGS = {"category": None, "important": False, "due_date": None, "due_time": None}
+
 
 class TestValidTasks(unittest.TestCase):
     def test_title_only(self):
         self.assertEqual(validate_task_input({"title": "Buy bread"}),
-                         {"title": "Buy bread", "description": None, "priority": "Medium"})
+                         {"title": "Buy bread", "description": None, "priority": "Medium", **NO_TAGS})
 
     def test_title_and_description_are_trimmed(self):
         self.assertEqual(validate_task_input({"title": "  Gym  ", "description": " leg day "}),
-                         {"title": "Gym", "description": "leg day", "priority": "Medium"})
+                         {"title": "Gym", "description": "leg day", "priority": "Medium", **NO_TAGS})
 
     def test_title_at_max_length(self):
         self.assertEqual(len(validate_task_input({"title": "a" * TITLE_MAX})["title"]), TITLE_MAX)
@@ -36,8 +39,8 @@ class TestValidTasks(unittest.TestCase):
 
     def test_other_fields_are_ignored(self):
         cleaned = validate_task_input({"title": "x", "status": "done", "tag": "home",
-                                       "important": True, "due_date": "2026-11-06", "id": 7})
-        self.assertEqual(cleaned, {"title": "x", "description": None, "priority": "Medium"})
+                                       "starred": True, "deadline": "2026-11-06", "id": 7})
+        self.assertEqual(cleaned, {"title": "x", "description": None, "priority": "Medium", **NO_TAGS})
 
 
 class TestInvalidTasks(unittest.TestCase):
@@ -126,6 +129,28 @@ class TestTaskUpdate(unittest.TestCase):
                 self.assertFieldError({"priority": priority}, "priority")
                 with self.assertRaises(ValidationError):
                     validate_task_input({"title": "x", "priority": priority})
+
+    def test_category_star_date_and_time(self):
+        good = {"category": "Study", "important": True, "due_date": "2028-02-29", "due_time": "23:59"}
+        self.assertEqual(validate_task_update(good), good)
+        self.assertEqual(validate_task_input({"title": "x", **good}),
+                         {"title": "x", "description": None, "priority": "Medium", **good})
+        cleared = {"category": None, "due_date": None, "due_time": None}
+        self.assertEqual(validate_task_update(cleared), cleared)
+        for field, values in {
+            "category": ("work", "Other", "", 1),
+            "important": (1, "true", None),
+            "due_date": ("2027-02-29", "24/12/2026", "2026-1-2", "2026-12-24\n", 20261224),
+            "due_time": ("24:00", "9:30", "12:60", "12:30\n", 930),
+        }.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    self.assertFieldError({field: value}, field)
+
+    def test_time_needs_a_date(self):
+        with self.assertRaises(ValidationError) as ctx:
+            validate_task_input({"title": "x", "due_time": "10:00"})
+        self.assertEqual(set(ctx.exception.errors), {"due_time"})
 
     def test_nothing_to_update(self):
         for body in ({}, {"deadline": "tomorrow"}, {"id": 3, "created_at": "2020-01-01"}):

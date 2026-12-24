@@ -129,7 +129,8 @@ class TestTasksApi(ServerTestCase):
             "title": "  Finish proposal ", "description": "sections 1-3",
         })
         self.assertEqual(status, 201)
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority", "category",
+                                    "important", "due_date", "due_time", "completed_at"})
         self.assertEqual((task["title"], task["description"], task["status"]),
                          ("Finish proposal", "sections 1-3", "todo"))
         self.assertEqual(self.client.json("GET", "/api/tasks")[1]["tasks"], [task])
@@ -337,11 +338,13 @@ class TestStaticFiles(ServerTestCase):
         self.assertIn("text/html", headers["Content-Type"])
         self.assertIn("Lotodo", body.decode())
 
-    def test_page_has_sprint2_controls(self):
+    def test_page_has_edit_delete_and_done_controls(self):
         page = Client(self.base).raw("GET", "/")[2].decode()
         script = Client(self.base).raw("GET", "/static/app.js")[2].decode()
-        for symbol in ("i-dots", "i-pencil", "i-trash", "i-check"):
+        for symbol in ("i-star", "i-dots", "i-pencil", "i-trash", "i-check"):
             self.assertIn(f'id="{symbol}"', page)
+        for control in ("f-title", "save-btn", "delete-btn", "search-input"):
+            self.assertIn(f'id="{control}"', page)
         self.assertIn('"PATCH"', script)
 
     def test_assets(self):

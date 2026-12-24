@@ -6,6 +6,7 @@ straight to the API goes through these functions before it is stored.
 
 import re
 import unicodedata
+from datetime import date
 
 TITLE_MAX = 100
 DESCRIPTION_MAX = 500
@@ -17,7 +18,12 @@ PASSWORD_MAX = 128
 TASK_STATUSES = ("todo", "done")
 TASK_PRIORITIES = ("Low", "Medium", "High")
 DEFAULT_PRIORITY = "Medium"
-UPDATABLE_TASK_FIELDS = ("title", "description", "status", "priority")
+TASK_CATEGORIES = ("Work", "Personal", "Study", "Health")
+UPDATABLE_TASK_FIELDS = ("title", "description", "status", "priority",
+                         "category", "important", "due_date", "due_time")
+
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TIME_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -85,11 +91,56 @@ def _clean_priority(value, errors):
     return value
 
 
+def _clean_category(value, errors):
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in TASK_CATEGORIES:
+        errors["category"] = "Category must be Work, Personal, Study or Health."
+        return None
+    return value
+
+
+def _clean_important(value, errors):
+    if not isinstance(value, bool):
+        errors["important"] = "Important must be true or false."
+        return False
+    return value
+
+
+def _clean_date(value, errors):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
+        errors["due_date"] = "Date must look like YYYY-MM-DD."
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        errors["due_date"] = "That date doesn't exist."
+    return value
+
+
+def _clean_time(value, errors):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not _TIME_RE.fullmatch(value):
+        errors["due_time"] = "Time must look like HH:MM (24-hour)."
+        return None
+    return value
+
+
+def require_date_for_time(due_date, due_time):
+    """A time of day only makes sense on a date."""
+    if due_time and not due_date:
+        raise ValidationError({"due_time": "Pick a date before setting a time."})
+
+
 def validate_task_input(data):
-    """Return {title, description, priority} cleaned, or raise ValidationError.
+    """Return all fields of a new task cleaned, or raise ValidationError.
 
     The title is required and may not be blank; the description is optional.
     Priority is 'Low', 'Medium' or 'High', and 'Medium' when it is not sent.
+    Category, star, date and time are optional; a time needs a date.
     Any other fields in the request are ignored.
     """
     _require_object(data)
@@ -98,24 +149,29 @@ def validate_task_input(data):
         "title": _clean_title(data.get("title"), errors),
         "description": _clean_description(data.get("description"), errors),
         "priority": _clean_priority(data.get("priority", DEFAULT_PRIORITY), errors),
+        "category": _clean_category(data.get("category"), errors),
+        "important": _clean_important(data.get("important", False), errors),
+        "due_date": _clean_date(data.get("due_date"), errors),
+        "due_time": _clean_time(data.get("due_time"), errors),
     }
     if errors:
         raise ValidationError(errors)
+    require_date_for_time(cleaned["due_date"], cleaned["due_time"])
     return cleaned
 
 
 def validate_task_update(data):
-    """Validate an edit: title/description (PB-08), status (PB-07), priority.
+    """Validate an edit: title/description (PB-08), status (PB-07) and the tags.
 
     Only the fields that are sent are changed. The new title follows the same
     rules as when adding a task. Sending "description": null or "" clears the
     description. Status must be 'todo' or 'done', priority 'Low', 'Medium' or
-    'High'. At least one of the four fields must be present; anything else in
-    the request is ignored.
+    'High'. null clears category, due_date and due_time. At least one known
+    field must be present; anything else in the request is ignored.
     """
     _require_object(data)
     if not any(field in data for field in UPDATABLE_TASK_FIELDS):
-        raise ValidationError({"_": "Nothing to update. Send title, description, status or priority."})
+        raise ValidationError({"_": "Nothing to update. Send at least one task field."})
     errors = {}
     cleaned = {}
     if "title" in data:
@@ -130,6 +186,14 @@ def validate_task_update(data):
             cleaned["status"] = status
     if "priority" in data:
         cleaned["priority"] = _clean_priority(data["priority"], errors)
+    if "category" in data:
+        cleaned["category"] = _clean_category(data["category"], errors)
+    if "important" in data:
+        cleaned["important"] = _clean_important(data["important"], errors)
+    if "due_date" in data:
+        cleaned["due_date"] = _clean_date(data["due_date"], errors)
+    if "due_time" in data:
+        cleaned["due_time"] = _clean_time(data["due_time"], errors)
     if errors:
         raise ValidationError(errors)
     return cleaned

@@ -33,7 +33,8 @@ class TestTasks(DbTestCase):
 
     def test_add_returns_exactly_the_required_fields(self):
         task = self.tasks.add(self.sara["id"], {"title": "Read", "description": "ch. 2"})
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority", "category",
+                                    "important", "due_date", "due_time", "completed_at"})
         self.assertEqual((task["title"], task["description"]), ("Read", "ch. 2"))
 
     def test_new_task_is_todo_with_created_at(self):
@@ -82,7 +83,8 @@ class TestTasks(DbTestCase):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                              "AND name NOT LIKE 'sqlite_%'")}
         conn.close()
-        self.assertEqual(columns, ["id", "user_id", "title", "description", "status", "created_at", "priority"])
+        self.assertEqual(columns, ["id", "user_id", "title", "description", "status", "created_at", "priority", "category",
+                                    "important", "due_date", "due_time", "completed_at"])
         self.assertEqual(tables, {"users", "sessions", "tasks"})
 
     def test_database_rejects_blank_title(self):

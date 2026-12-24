@@ -113,7 +113,8 @@ class TestViewTasks(Phase2Case):
             self.add(title)
         listed = self.tasks()
         self.assertEqual([t["title"] for t in listed], ["first", "second", "third"])
-        self.assertEqual(set(listed[0]), {"id", "title", "description", "status", "created_at", "priority"})
+        self.assertEqual(set(listed[0]), {"id", "title", "description", "status", "created_at", "priority", "category",
+                                    "important", "due_date", "due_time", "completed_at"})
 
     def test_tc06_list_requires_login(self):
         """TC-06 [EP, invalid] no session cookie -> 401."""
