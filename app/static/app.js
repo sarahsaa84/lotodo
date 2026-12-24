@@ -3,7 +3,7 @@
 // such as <script> is shown as plain text.
 //
 // After logging in the user sees one page: every task, in the order it was
-// added. They can add a task (title + optional description), tick the circle
+// added. They can add a task (title, optional description, priority), tick the circle
 // to mark it done (or tick again to undo), and open the ⋯ menu on a task to
 // edit it (pencil) or delete it (trash, then "Delete?" to confirm).
 
@@ -11,6 +11,7 @@
 
 const TITLE_MAX = 100;
 const DESCRIPTION_MAX = 500;
+const PRIORITIES = ["Low", "Medium", "High"];
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -18,7 +19,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const state = {
   user: null,
   tasks: [],   // kept in the order they were added (oldest first)
-  edit: null,  // {id, title, description} while a task is being edited
+  edit: null,  // {id, title, description, priority} while a task is being edited
 };
 
 // ---------------------------------------------------------------- helpers
@@ -133,7 +134,13 @@ function renderTask(task) {
     el("div", { class: "task-body" },
       el("span", { class: "task-title", text: task.title }),
       task.description && el("span", { class: "task-desc", text: task.description }),
-      el("span", { class: "task-meta", text: formatCreated(task.created_at) }),
+      el("span", { class: "task-meta" },
+        el("span", {
+          class: "priority", "data-priority": task.priority,
+          title: `Priority: ${task.priority}`, text: task.priority,
+        }),
+        formatCreated(task.created_at),
+      ),
     ),
     el("div", { class: "task-actions" },
       el("div", { class: "task-menu", hidden: true }, edit, del),
@@ -159,6 +166,18 @@ function renderEditor(task) {
   });
   desc.value = draft.description;
 
+  const priority = el("fieldset", { class: "field priority-field" },
+    el("legend", { text: "Priority" }),
+    el("div", { class: "priority-picker" }, PRIORITIES.map((value) =>
+      el("label", { class: "priority-opt", "data-priority": value },
+        el("input", {
+          type: "radio", name: "priority", value, checked: draft.priority === value,
+          onchange: () => { draft.priority = value; },
+        }),
+        el("span", { text: value }),
+      ))),
+  );
+
   const form = el("form", {
     class: "task-edit-form", novalidate: true,
     onsubmit: (e) => { e.preventDefault(); saveEdit(task.id, form); },
@@ -168,6 +187,7 @@ function renderEditor(task) {
   },
     el("div", { class: "field" }, title, el("p", { class: "field-error", "data-err": "title" })),
     el("div", { class: "field" }, desc, el("p", { class: "field-error", "data-err": "description" })),
+    priority,
     el("div", { class: "edit-actions" },
       el("button", { type: "button", class: "btn btn-outline btn-sm", text: "Cancel", onclick: () => cancelEdit() }),
       el("button", { type: "submit", class: "btn btn-moss btn-sm edit-save", text: "Save" }),
@@ -198,7 +218,7 @@ function render() {
   updateCounts();
   document.title = "Lotodo";
 
-  if (refocus) $(`.task.editing [name="${refocus}"]`)?.focus();
+  if (refocus) $(`.task.editing [name="${refocus}"]${refocus === "priority" ? ":checked" : ""}`)?.focus();
 }
 
 // Redraw a single task row (keeps the rest of the list, and any open editor, as is).
@@ -280,7 +300,7 @@ function startEdit(id) {
   const task = findTask(id);
   if (!task) return;
   const previous = state.edit?.id;
-  state.edit = { id, title: task.title, description: task.description || "" };
+  state.edit = { id, title: task.title, description: task.description || "", priority: task.priority };
   if (previous != null && previous !== id) rerenderTask(previous);
   rerenderTask(id);
   const input = $(`.task[data-id="${id}"] .edit-title`);
@@ -306,7 +326,7 @@ function showEditErrors(form, errors) {
 async function saveEdit(id, form) {
   const task = findTask(id);
   if (!task || !state.edit) return;
-  const values = { title: state.edit.title, description: state.edit.description };
+  const values = { title: state.edit.title, description: state.edit.description, priority: state.edit.priority };
   const errors = validateTask(values);
   showEditErrors(form, errors);
   if (Object.keys(errors).length) {
@@ -315,7 +335,8 @@ async function saveEdit(id, form) {
   }
 
   // Nothing changed: just close the editor.
-  if (values.title.trim() === task.title && (values.description.trim() || null) === task.description) {
+  if (values.title.trim() === task.title && (values.description.trim() || null) === task.description
+      && values.priority === task.priority) {
     return cancelEdit();
   }
 
@@ -415,6 +436,7 @@ async function saveTask(event) {
   const values = {
     title: $("#f-title").value,
     description: $("#f-description").value,
+    priority: $('#f-priority input:checked').value,
   };
   const errors = validateTask(values);
   showFormErrors(errors);

@@ -309,6 +309,15 @@
         <textarea id="f-description" name="description" rows="4" maxlength="500" placeholder="Add details..." aria-describedby="err-description"></textarea>
         <p class="field-error" id="err-description"></p>
       </div>
+
+      <fieldset class="field priority-field" id="f-priority">
+        <legend>Priority</legend>
+        <div class="priority-picker">
+          <label class="priority-opt" data-priority="Low"><input type="radio" name="priority" value="Low"><span>Low</span></label>
+          <label class="priority-opt" data-priority="Medium"><input type="radio" name="priority" value="Medium" checked><span>Medium</span></label>
+          <label class="priority-opt" data-priority="High"><input type="radio" name="priority" value="High"><span>High</span></label>
+        </div>
+      </fieldset>
     </div>
 
     <footer class="drawer-foot">
