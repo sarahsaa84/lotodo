@@ -129,7 +129,7 @@ class TestTasksApi(ServerTestCase):
             "title": "  Finish proposal ", "description": "sections 1-3",
         })
         self.assertEqual(status, 201)
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
         self.assertEqual((task["title"], task["description"], task["status"]),
                          ("Finish proposal", "sections 1-3", "todo"))
         self.assertEqual(self.client.json("GET", "/api/tasks")[1]["tasks"], [task])
@@ -269,7 +269,7 @@ class TestEditAndStatusApi(ServerTestCase):
         self.assertEqual(self.listed()[0]["status"], "todo")
 
     def test_empty_update_rejected(self):
-        for body in ({}, {"priority": "high"}):
+        for body in ({}, {"deadline": "tomorrow"}):
             with self.subTest(body=body):
                 self.assertEqual(self.patch(body)[0], 422)
         self.assertEqual(self.listed(), [self.task])

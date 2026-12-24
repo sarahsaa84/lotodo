@@ -16,11 +16,11 @@ from app.validation import (
 class TestValidTasks(unittest.TestCase):
     def test_title_only(self):
         self.assertEqual(validate_task_input({"title": "Buy bread"}),
-                         {"title": "Buy bread", "description": None})
+                         {"title": "Buy bread", "description": None, "priority": "Medium"})
 
     def test_title_and_description_are_trimmed(self):
         self.assertEqual(validate_task_input({"title": "  Gym  ", "description": " leg day "}),
-                         {"title": "Gym", "description": "leg day"})
+                         {"title": "Gym", "description": "leg day", "priority": "Medium"})
 
     def test_title_at_max_length(self):
         self.assertEqual(len(validate_task_input({"title": "a" * TITLE_MAX})["title"]), TITLE_MAX)
@@ -35,9 +35,9 @@ class TestValidTasks(unittest.TestCase):
         self.assertEqual(d, "line 1\nline 2")
 
     def test_other_fields_are_ignored(self):
-        cleaned = validate_task_input({"title": "x", "status": "done", "priority": "high",
+        cleaned = validate_task_input({"title": "x", "status": "done", "tag": "home",
                                        "important": True, "due_date": "2026-11-06", "id": 7})
-        self.assertEqual(cleaned, {"title": "x", "description": None})
+        self.assertEqual(cleaned, {"title": "x", "description": None, "priority": "Medium"})
 
 
 class TestInvalidTasks(unittest.TestCase):
@@ -118,8 +118,17 @@ class TestTaskUpdate(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertFieldError({"status": status}, "status")
 
+    def test_priority_must_be_low_medium_or_high(self):
+        for priority in ("Low", "Medium", "High"):
+            self.assertEqual(validate_task_update({"priority": priority}), {"priority": priority})
+        for priority in ("high", "Urgent", "", None, 2, ["High"]):
+            with self.subTest(priority=priority):
+                self.assertFieldError({"priority": priority}, "priority")
+                with self.assertRaises(ValidationError):
+                    validate_task_input({"title": "x", "priority": priority})
+
     def test_nothing_to_update(self):
-        for body in ({}, {"priority": "high"}, {"id": 3, "created_at": "2020-01-01"}):
+        for body in ({}, {"deadline": "tomorrow"}, {"id": 3, "created_at": "2020-01-01"}):
             with self.subTest(body=body):
                 with self.assertRaises(ValidationError):
                     validate_task_update(body)

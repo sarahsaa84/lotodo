@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from datetime import datetime
 
-from app.db import Database
+from app.db import BACKUP_SUFFIX, Database
 from app.repository import STATUS_DONE, STATUS_TODO, TaskRepository
 from app.users import EmailTakenError, UserRepository, verify_password
+
+V21_DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "v2_1_database.sql")
 
 
 class DbTestCase(unittest.TestCase):
@@ -31,7 +33,7 @@ class TestTasks(DbTestCase):
 
     def test_add_returns_exactly_the_required_fields(self):
         task = self.tasks.add(self.sara["id"], {"title": "Read", "description": "ch. 2"})
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
         self.assertEqual((task["title"], task["description"]), ("Read", "ch. 2"))
 
     def test_new_task_is_todo_with_created_at(self):
@@ -80,13 +82,61 @@ class TestTasks(DbTestCase):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                              "AND name NOT LIKE 'sqlite_%'")}
         conn.close()
-        self.assertEqual(columns, ["id", "user_id", "title", "description", "status", "created_at"])
+        self.assertEqual(columns, ["id", "user_id", "title", "description", "status", "created_at", "priority"])
         self.assertEqual(tables, {"users", "sessions", "tasks"})
 
     def test_database_rejects_blank_title(self):
         """Second line of defence: the table itself refuses an empty title."""
         with self.assertRaises(sqlite3.IntegrityError):
             self.tasks.add(self.sara["id"], {"title": "   "})
+
+
+class TestUpgradeFromV21(unittest.TestCase):
+    """A v2.1 database gets the priority column without losing data."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "old.db")
+        with open(V21_DATABASE, encoding="utf-8") as script:
+            self.run_sql(self.path, script.read())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def run_sql(path, script=None, query=None):
+        conn = sqlite3.connect(path)
+        try:
+            if script:
+                conn.executescript(script)
+            return conn.execute(query).fetchall() if query else None
+        finally:
+            conn.close()
+
+    def test_existing_rows_are_kept_and_become_medium(self):
+        old = "SELECT id, user_id, title, description, status, created_at FROM tasks ORDER BY id"
+        tasks, users = self.run_sql(self.path, query=old), self.run_sql(self.path, query="SELECT * FROM users")
+        Database(self.path)
+        self.assertEqual(self.run_sql(self.path, query=old), tasks)
+        self.assertEqual(self.run_sql(self.path, query="SELECT * FROM users"), users)
+        self.assertEqual(self.run_sql(self.path, query="SELECT priority FROM tasks"), [("Medium",)] * 3)
+
+    def test_upgrade_runs_once(self):
+        Database(self.path)
+        self.run_sql(self.path, script="UPDATE tasks SET priority = 'High' WHERE id = 1;")
+        Database(self.path)
+        self.assertEqual(self.run_sql(self.path, query="SELECT priority FROM tasks WHERE id = 1"), [("High",)])
+
+    def test_backup_of_the_old_file_is_written(self):
+        Database(self.path)
+        columns = [r[1] for r in self.run_sql(self.path + BACKUP_SUFFIX, query="PRAGMA table_info(tasks)")]
+        self.assertNotIn("priority", columns)
+        self.assertEqual(self.run_sql(self.path + BACKUP_SUFFIX, query="SELECT count(*) FROM tasks"), [(3,)])
+
+    def test_new_database_needs_no_upgrade(self):
+        path = os.path.join(self.tmp.name, "new.db")
+        Database(path)
+        self.assertFalse(os.path.exists(path + BACKUP_SUFFIX))
 
 
 class TestEditAndStatus(DbTestCase):

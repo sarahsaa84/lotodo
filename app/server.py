@@ -8,12 +8,13 @@ Auth
 
 Tasks (login required; each user sees only their own tasks)
     GET    /api/tasks                                      -> 200 {tasks: [...]}
-    POST   /api/tasks         {title, description}         -> 201 task
-    PATCH  /api/tasks/<id>    {title?, description?, status?} -> 200 task
+    POST   /api/tasks         {title, description?, priority?} -> 201 task
+    PATCH  /api/tasks/<id>    {title?, description?, status?, priority?} -> 200 task
     DELETE /api/tasks/<id>                                 -> 204
 
 Tasks are listed in the order they were added. PATCH changes only the fields
-it is sent; status is 'todo' or 'done'.
+it is sent; status is 'todo' or 'done', priority is 'Low', 'Medium' or 'High'
+('Medium' when a new task is sent without one).
 
 Invalid input -> 422 {error, fields}. Not logged in -> 401.
 Task that does not exist (or belongs to another user) -> 404.
@@ -30,6 +31,7 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import __version__
 from .db import Database
 from .repository import TaskRepository
 from .users import SESSION_DAYS, EmailTakenError, UserRepository
@@ -60,7 +62,7 @@ def make_handler(users, tasks):
     """Build a request handler class bound to the given repositories."""
 
     class TodoHandler(BaseHTTPRequestHandler):
-        server_version = "Lotodo/2.1"
+        server_version = f"Lotodo/{__version__}"
         # Phase 2, BUG-05: without a timeout a client that never finishes its
         # request keeps one server thread busy forever.
         timeout = REQUEST_TIMEOUT
