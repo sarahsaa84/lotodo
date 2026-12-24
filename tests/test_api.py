@@ -129,7 +129,8 @@ class TestTasksApi(ServerTestCase):
             "title": "  Finish proposal ", "description": "sections 1-3",
         })
         self.assertEqual(status, 201)
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority", "category",
+                                    "important", "due_date", "due_time", "completed_at"})
         self.assertEqual((task["title"], task["description"], task["status"]),
                          ("Finish proposal", "sections 1-3", "todo"))
         self.assertEqual(self.client.json("GET", "/api/tasks")[1]["tasks"], [task])

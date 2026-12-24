@@ -13,6 +13,10 @@ created by Sprint 1 therefore keeps working as it is.
 Phase 3 (task priority) adds one column. A database from v2.1 or earlier is
 upgraded the first time it is opened: a backup copy is written next to it, the
 column is added, and every existing task gets priority 'Medium'.
+
+Version 2.3 adds five more columns the same way: category, important (star),
+due_date, due_time and completed_at. Existing tasks simply have no category, no
+star and no date. Nothing is ever removed from the file.
 """
 
 import os
@@ -43,19 +47,30 @@ CREATE TABLE IF NOT EXISTS tasks (
                         CHECK (status IN ('todo', 'done')),
     created_at  TEXT    NOT NULL,
     priority    TEXT    NOT NULL DEFAULT 'Medium'
-                        CHECK (priority IN ('Low', 'Medium', 'High'))
+                        CHECK (priority IN ('Low', 'Medium', 'High')),
+    category    TEXT    CHECK (category IN ('Work', 'Personal', 'Study', 'Health')),
+    important   INTEGER NOT NULL DEFAULT 0 CHECK (important IN (0, 1)),
+    due_date    TEXT,
+    due_time    TEXT,
+    completed_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 """
 
-# Same definition as in SCHEMA. SQLite fills existing rows with the default.
-ADD_PRIORITY = """
-ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'Medium'
-    CHECK (priority IN ('Low', 'Medium', 'High'))
-"""
-BACKUP_SUFFIX = ".v2.1.bak"
+# Columns added after v2.1, with the same definitions as in SCHEMA. SQLite fills
+# existing rows with the default (or NULL).
+ADDED_COLUMNS = (
+    ("priority", "TEXT NOT NULL DEFAULT 'Medium' CHECK (priority IN ('Low', 'Medium', 'High'))"),
+    ("category", "TEXT CHECK (category IN ('Work', 'Personal', 'Study', 'Health'))"),
+    ("important", "INTEGER NOT NULL DEFAULT 0 CHECK (important IN (0, 1))"),
+    ("due_date", "TEXT"),
+    ("due_time", "TEXT"),
+    ("completed_at", "TEXT"),
+)
+BACKUP_SUFFIX = ".v2.1.bak"       # copy of a file from v2.1 or earlier
+BACKUP_SUFFIX_V22 = ".v2.2.bak"   # copy of a file from v2.2
 
 
 def utc_now():
@@ -72,18 +87,21 @@ class Database:
         try:
             conn.executescript(SCHEMA)
             conn.commit()
-            if not self._has_priority(conn):
-                self._add_priority(conn)
+            missing = self._missing_columns(conn)
+            if missing:
+                self._upgrade(conn, missing)
         finally:
             conn.close()
 
     @staticmethod
-    def _has_priority(conn):
-        return any(row["name"] == "priority" for row in conn.execute("PRAGMA table_info(tasks)"))
+    def _missing_columns(conn):
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}
+        return [column for column in ADDED_COLUMNS if column[0] not in existing]
 
-    def _add_priority(self, conn):
-        """Upgrade a database from v2.1 or earlier without losing any data."""
-        backup_path = self.path + BACKUP_SUFFIX
+    def _upgrade(self, conn, missing):
+        """Add the missing columns to a file from an older version; keep all data."""
+        from_v21 = missing[0][0] == "priority"
+        backup_path = self.path + (BACKUP_SUFFIX if from_v21 else BACKUP_SUFFIX_V22)
         if not os.path.exists(backup_path):
             backup = sqlite3.connect(backup_path)
             try:
@@ -94,8 +112,8 @@ class Database:
             # Take the write lock, then look again: another process may have
             # upgraded the same file in the meantime.
             conn.execute("BEGIN IMMEDIATE")
-            if not self._has_priority(conn):
-                conn.execute(ADD_PRIORITY)
+            for name, definition in self._missing_columns(conn):
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {definition}")
 
     def connect(self):
         conn = sqlite3.connect(self.path)

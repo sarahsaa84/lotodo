@@ -8,13 +8,16 @@ Auth
 
 Tasks (login required; each user sees only their own tasks)
     GET    /api/tasks                                      -> 200 {tasks: [...]}
-    POST   /api/tasks         {title, description?, priority?} -> 201 task
-    PATCH  /api/tasks/<id>    {title?, description?, status?, priority?} -> 200 task
+    POST   /api/tasks         {title, description?, priority?, category?,
+                               important?, due_date?, due_time?} -> 201 task
+    PATCH  /api/tasks/<id>    any of the above, or status  -> 200 task
     DELETE /api/tasks/<id>                                 -> 204
 
 Tasks are listed in the order they were added. PATCH changes only the fields
 it is sent; status is 'todo' or 'done', priority is 'Low', 'Medium' or 'High'
-('Medium' when a new task is sent without one).
+('Medium' when a new task is sent without one). Category is 'Work', 'Personal',
+'Study', 'Health' or null; dates are YYYY-MM-DD and times HH:MM. The browser
+decides what is today, overdue or upcoming, in the user's own time zone.
 
 Invalid input -> 422 {error, fields}. Not logged in -> 401.
 Task that does not exist (or belongs to another user) -> 404.
@@ -37,6 +40,7 @@ from .repository import TaskRepository
 from .users import SESSION_DAYS, EmailTakenError, UserRepository
 from .validation import (
     ValidationError,
+    require_date_for_time,
     validate_login,
     validate_signup,
     validate_task_input,
@@ -218,7 +222,13 @@ def make_handler(users, tasks):
             user = self._require_user()
             task_id = self._task_id(task_id)
             fields = validate_task_update(self._read_json())
-            task = tasks.update(user["id"], task_id, fields) if task_id is not None else None
+            current = tasks.get(user["id"], task_id) if task_id is not None else None
+            if current is None:
+                return self._error(404, "Task not found.")
+            if "due_date" in fields or "due_time" in fields:
+                merged = {**current, **fields}
+                require_date_for_time(merged["due_date"], merged["due_time"])
+            task = tasks.update(user["id"], task_id, fields)
             if task is None:
                 return self._error(404, "Task not found.")
             self._send_json(200, task)
