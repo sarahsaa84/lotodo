@@ -31,6 +31,7 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import __version__
 from .db import Database
 from .repository import TaskRepository
 from .users import SESSION_DAYS, EmailTakenError, UserRepository
@@ -61,7 +62,7 @@ def make_handler(users, tasks):
     """Build a request handler class bound to the given repositories."""
 
     class TodoHandler(BaseHTTPRequestHandler):
-        server_version = "Lotodo/2.1"
+        server_version = f"Lotodo/{__version__}"
         # Phase 2, BUG-05: without a timeout a client that never finishes its
         # request keeps one server thread busy forever.
         timeout = REQUEST_TIMEOUT

@@ -1,1 +1,3 @@
-"""Lotodo — Phase 2 (Sprint 2 + fixes from the quality review and testing)."""
+"""Lotodo — Phase 3 (task priority)."""
+
+__version__ = "2.2.0"
