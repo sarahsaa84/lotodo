@@ -8,12 +8,13 @@ Auth
 
 Tasks (login required; each user sees only their own tasks)
     GET    /api/tasks                                      -> 200 {tasks: [...]}
-    POST   /api/tasks         {title, description}         -> 201 task
-    PATCH  /api/tasks/<id>    {title?, description?, status?} -> 200 task
+    POST   /api/tasks         {title, description?, priority?} -> 201 task
+    PATCH  /api/tasks/<id>    {title?, description?, status?, priority?} -> 200 task
     DELETE /api/tasks/<id>                                 -> 204
 
 Tasks are listed in the order they were added. PATCH changes only the fields
-it is sent; status is 'todo' or 'done'.
+it is sent; status is 'todo' or 'done', priority is 'Low', 'Medium' or 'High'
+('Medium' when a new task is sent without one).
 
 Invalid input -> 422 {error, fields}. Not logged in -> 401.
 Task that does not exist (or belongs to another user) -> 404.

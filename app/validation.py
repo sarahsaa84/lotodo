@@ -15,7 +15,9 @@ PASSWORD_MIN = 8
 PASSWORD_MAX = 128
 
 TASK_STATUSES = ("todo", "done")
-UPDATABLE_TASK_FIELDS = ("title", "description", "status")
+TASK_PRIORITIES = ("Low", "Medium", "High")
+DEFAULT_PRIORITY = "Medium"
+UPDATABLE_TASK_FIELDS = ("title", "description", "status", "priority")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -76,10 +78,18 @@ def _clean_description(value, errors):
     return value
 
 
+def _clean_priority(value, errors):
+    if not isinstance(value, str) or value not in TASK_PRIORITIES:
+        errors["priority"] = "Priority must be Low, Medium or High."
+        return None
+    return value
+
+
 def validate_task_input(data):
-    """Return {title, description} cleaned, or raise ValidationError.
+    """Return {title, description, priority} cleaned, or raise ValidationError.
 
     The title is required and may not be blank; the description is optional.
+    Priority is 'Low', 'Medium' or 'High', and 'Medium' when it is not sent.
     Any other fields in the request are ignored.
     """
     _require_object(data)
@@ -87,6 +97,7 @@ def validate_task_input(data):
     cleaned = {
         "title": _clean_title(data.get("title"), errors),
         "description": _clean_description(data.get("description"), errors),
+        "priority": _clean_priority(data.get("priority", DEFAULT_PRIORITY), errors),
     }
     if errors:
         raise ValidationError(errors)
@@ -94,16 +105,17 @@ def validate_task_input(data):
 
 
 def validate_task_update(data):
-    """Validate an edit: title/description (PB-08) and/or status (PB-07).
+    """Validate an edit: title/description (PB-08), status (PB-07), priority.
 
     Only the fields that are sent are changed. The new title follows the same
     rules as when adding a task. Sending "description": null or "" clears the
-    description. Status must be 'todo' or 'done'. At least one of the three
-    fields must be present; anything else in the request is ignored.
+    description. Status must be 'todo' or 'done', priority 'Low', 'Medium' or
+    'High'. At least one of the four fields must be present; anything else in
+    the request is ignored.
     """
     _require_object(data)
     if not any(field in data for field in UPDATABLE_TASK_FIELDS):
-        raise ValidationError({"_": "Nothing to update. Send title, description or status."})
+        raise ValidationError({"_": "Nothing to update. Send title, description, status or priority."})
     errors = {}
     cleaned = {}
     if "title" in data:
@@ -116,6 +128,8 @@ def validate_task_update(data):
             errors["status"] = "Status must be 'todo' or 'done'."
         else:
             cleaned["status"] = status
+    if "priority" in data:
+        cleaned["priority"] = _clean_priority(data["priority"], errors)
     if errors:
         raise ValidationError(errors)
     return cleaned

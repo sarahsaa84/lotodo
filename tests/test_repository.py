@@ -33,7 +33,7 @@ class TestTasks(DbTestCase):
 
     def test_add_returns_exactly_the_required_fields(self):
         task = self.tasks.add(self.sara["id"], {"title": "Read", "description": "ch. 2"})
-        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at"})
+        self.assertEqual(set(task), {"id", "title", "description", "status", "created_at", "priority"})
         self.assertEqual((task["title"], task["description"]), ("Read", "ch. 2"))
 
     def test_new_task_is_todo_with_created_at(self):

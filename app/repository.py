@@ -5,15 +5,16 @@ another user's task.
 """
 
 from .db import utc_now
+from .validation import DEFAULT_PRIORITY
 
 STATUS_TODO = "todo"
 STATUS_DONE = "done"
 
 # Fields an edit may change. id, user_id and created_at never change.
-UPDATABLE = ("title", "description", "status")
+UPDATABLE = ("title", "description", "status", "priority")
 
 # Everything a task has, except user_id (internal; never sent to the browser).
-COLUMNS = "id, title, description, status, created_at"
+COLUMNS = "id, title, description, status, created_at, priority"
 
 
 class TaskRepository:
@@ -26,9 +27,10 @@ class TaskRepository:
         try:
             with conn:
                 cursor = conn.execute(
-                    """INSERT INTO tasks (user_id, title, description, status, created_at)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (user_id, fields["title"], fields.get("description"), STATUS_TODO, utc_now()),
+                    """INSERT INTO tasks (user_id, title, description, status, created_at, priority)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (user_id, fields["title"], fields.get("description"), STATUS_TODO, utc_now(),
+                     fields.get("priority", DEFAULT_PRIORITY)),
                 )
             return self._get(conn, user_id, cursor.lastrowid)
         finally:
@@ -65,7 +67,7 @@ class TaskRepository:
             conn.close()
 
     def update(self, user_id, task_id, fields):
-        """Change some of title, description and status; return the task.
+        """Change some of title, description, status and priority; return the task.
 
         Returns None when the task does not exist or belongs to someone else.
         Fields that are not given keep their current value.
