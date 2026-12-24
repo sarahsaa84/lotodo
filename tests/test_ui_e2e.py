@@ -1,6 +1,7 @@
-"""Browser tests (TC-33 ... TC-36): the real page in headless Chromium.
+"""Browser tests (TC-33 ... TC-36, TC-41, TC-42): the real page in headless Chromium.
 
-TC-33 and TC-34 are from phase 2; TC-35 and TC-36 (task priority) from phase 3.
+TC-33 and TC-34 are from phase 2; TC-35 and TC-36 (task priority) from phase 3;
+TC-41 and TC-42 cover the tabs, the star, search and filter.
 
 These need Playwright, which is NOT required to run Lotodo itself:
 
@@ -13,6 +14,7 @@ else still runs.
 
 import sqlite3
 import unittest
+from datetime import date, timedelta
 
 from tests.test_api import ServerTestCase
 
@@ -169,6 +171,60 @@ class TestPriorityInBrowser(BrowserCase):
         self.assertEqual(self.stored_priorities(), [("Repot the lotus", "High")])
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(".task .pill")).to_have_text("High")
+
+
+class TestTabsAndSearch(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_up()
+        for title, days, category, priority in (
+                ("Old report", -3, "Work", "High"), ("Call the bank", 0, "Personal", "Medium"),
+                ("Exam", 5, "Study", "High"), ("Someday", None, None, "Low")):
+            due = None if days is None else (date.today() + timedelta(days=days)).isoformat()
+            res = self.page.request.post(self.base + "/api/tasks", data={
+                "title": title, "due_date": due, "category": category, "priority": priority})
+            self.assertEqual(res.status, 201)
+        self.page.goto(self.base + "/#/home", wait_until="domcontentloaded")
+        self.page.reload(wait_until="domcontentloaded")
+
+    def open_tab(self, view, *titles):
+        self.page.locator(f".nav-item[data-view={view}]").click()
+        expect(self.page.locator(".task-title")).to_have_text(list(titles))
+
+    def test_tc41_tabs_star_and_completed(self):
+        """TC-41 [ST] every task is in the right tab; star and tick move it to theirs."""
+        page = self.page
+        self.open_tab("today", "Call the bank")
+        self.open_tab("upcoming", "Exam")
+        self.open_tab("overdue", "Old report")
+        self.open_tab("important")
+        self.open_tab("home", "Old report", "Call the bank", "Exam", "Someday")
+        for stat in ("today", "upcoming", "overdue"):
+            expect(page.locator(f"#stat-{stat}")).to_have_text("1")
+        page.locator(".task", has_text="Exam").locator(".star").click()
+        page.locator(".task", has_text="Old report").locator(".check").click()
+        expect(page.locator(".nav-count[data-count=completed]")).to_have_text("1")
+        self.open_tab("important", "Exam")
+        self.open_tab("completed", "Old report")
+        self.open_tab("overdue")
+
+    def test_tc42_search_and_filter(self):
+        """TC-42 [ST] search on Home; filter by priority and category on the other tabs."""
+        page = self.page
+        page.locator("#search-input").fill("EXAM")
+        expect(page.locator(".task-title")).to_have_text(["Exam"])
+        page.locator("#search-input").fill("nothing like this")
+        expect(page.locator("#empty-state")).to_have_text("No tasks match.")
+        page.locator("#search-input").fill("")
+        expect(page.locator(".task")).to_have_count(4)
+        self.open_tab("upcoming", "Exam")
+        page.locator("#filter-btn").click()
+        page.locator("#filter-pop .chip.work").click()
+        expect(page.locator(".task")).to_have_count(0)
+        page.locator("#filter-pop .chip.study").click()
+        expect(page.locator(".task-title")).to_have_text(["Exam"])
+        # a filter must not hide tasks on Home, where it cannot be seen
+        self.open_tab("home", "Old report", "Call the bank", "Exam", "Someday")
 
 
 if __name__ == "__main__":
