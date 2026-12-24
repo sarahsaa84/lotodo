@@ -1,14 +1,17 @@
-"""Phase 2 browser tests (TC-33, TC-34): the real page in headless Chromium.
+"""Browser tests (TC-33 ... TC-36): the real page in headless Chromium.
+
+TC-33 and TC-34 are from phase 2; TC-35 and TC-36 (task priority) from phase 3.
 
 These need Playwright, which is NOT required to run Lotodo itself:
 
     pip install playwright
     python -m playwright install chromium
 
-Without Playwright the two tests are reported as "skipped" and everything
+Without Playwright these tests are reported as "skipped" and everything
 else still runs.
 """
 
+import sqlite3
 import unittest
 
 from tests.test_api import ServerTestCase
@@ -130,6 +133,42 @@ class TestServerUnreachable(BrowserCase):
         page.unroute("**/api/tasks**")
         task.locator(".check").click()
         expect(task).to_have_class("task done")
+
+
+class TestPriorityInBrowser(BrowserCase):
+    def stored_priorities(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute("SELECT title, priority FROM tasks ORDER BY id").fetchall()
+        finally:
+            conn.close()
+
+    def test_tc35_default_priority_in_browser(self):
+        """TC-35 [ST] add a task without touching Priority: Medium is stored and listed."""
+        self.sign_up()
+        self.page.locator("#fab").click()
+        expect(self.page.locator("#f-priority input:checked")).to_have_value("Medium")
+        self.page.locator("#cancel-btn").click()
+        self.add_task("Water the lotus")
+        expect(self.page.locator(".task .priority")).to_have_text("Medium")
+        self.assertEqual(self.stored_priorities(), [("Water the lotus", "Medium")])
+
+    def test_tc36_edit_priority_in_browser(self):
+        """TC-36 [ST] change only the priority, Medium -> High: stored, listed, kept after reload."""
+        page = self.page
+        self.sign_up()
+        self.add_task("Repot the lotus")
+        task = page.locator(".task", has_text="Repot the lotus")
+        task.locator(".task-more").click()
+        task.locator(".task-edit").click()
+        editor = page.locator(".task.editing")
+        expect(editor.locator("input[name=priority]:checked")).to_have_value("Medium")
+        editor.locator(".priority-opt", has_text="High").click()
+        editor.locator(".edit-save").click()
+        expect(page.locator(".task .priority")).to_have_text("High")
+        self.assertEqual(self.stored_priorities(), [("Repot the lotus", "High")])
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator(".task .priority")).to_have_text("High")
 
 
 if __name__ == "__main__":
